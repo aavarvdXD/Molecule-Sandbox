@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Molecule Sandbox</title>
+<meta name="claude:search" content="A molecule building kit that follows valence rules. Drag atoms together to make single, double and triple bonds or ionic pairs, with straight right-angle layouts, regular rings, ball-and-stick styling, formulas and molar mass.">
+<style>
+:root{color-scheme:dark;--bg:#0f2233;--panel:#172f45;--ink:#eaf2f8;--line:#35536d;--acc:#ffd166}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:inherit}html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14px system-ui,sans-serif}
+.bar{display:flex;gap:6px;padding:8px;overflow-x:auto;background:var(--panel);flex:none}
+button{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:7px 12px;white-space:nowrap;cursor:pointer}
+button.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+main{flex:1;position:relative;min-height:0;background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:28px 28px}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#info{position:absolute;left:12px;top:10px;right:12px;pointer-events:none;line-height:1.7}
+#msg{position:absolute;left:12px;right:12px;bottom:10px;color:var(--acc);pointer-events:none;text-align:center}
+header{display:flex;align-items:center;gap:6px;padding:8px 12px;flex-wrap:wrap}h1{font-size:18px;margin:0 auto 0 0}
+header a{color:var(--ink);text-decoration:none;padding:6px 10px;border-radius:18px;border:1px solid var(--line)}header a[aria-current]{border-color:var(--acc);color:var(--acc)}
+.page{position:absolute;inset:0;overflow:auto;background:var(--bg);padding:16px;line-height:1.6;z-index:2}.page[hidden]{display:none}.page>*{max-width:640px;margin-inline:auto}
+#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}#cards button{border-radius:10px;text-align:left}
+</style></head><body>
+<header><h1>Molecule Sandbox</h1><a href="#build">Build</a><a href="#library">Library</a><a href="#guide">Guide</a></header>
+<div class="bar" id="els"></div>
+<main><canvas id="c" aria-label="Molecule workspace"></canvas><div id="info"></div><div id="msg" role="status"></div>
+<section class="page" id="library" hidden><h2>Molecule library</h2><p>Choose one to add it to your board, then change it however you like.</p><div id="cards"></div></section>
+<section class="page" id="guide" hidden><h2>How to build</h2><p>Pick an element and tap the board. Drag one atom onto another to bond them. Drag empty space to move the view, and scroll or use the zoom buttons to resize.</p>
+<p>Double and triple bonds appear automatically. Tap a bond to lock its order; keep tapping to return to automatic.</p><p>“Fill hydrogens” completes the selected molecule. Dashed lines are ionic pairs. “Freehand” lets you drag individual atoms to any angle with light detents at 90° and 120° (hold Shift to bypass).</p>
+<h2>What the rules mean</h2><p>Each element accepts a set number of bonds: hydrogen 1, oxygen 2, nitrogen 3, carbon 4. Charges change that number. A ✓ means the bond counts work, not that the substance is stable. The drawing is flat, so angles are not the real 3D geometry.</p></section></main>
+<div class="bar" id="tools"></div>
+<script>
+// symbol: [allowed bond totals, mass, colour, max bond order]
+const E={H:[[1],1.008,"#eef2f5",1],C:[[4],12.011,"#4b5158",3],N:[[3],14.007,"#3b63e0",3],O:[[2],15.999,"#e5484d",3],F:[[1],18.998,"#79d65a",1],Cl:[[1,3,5,7],35.45,"#2eb84d",2],Br:[[1,3,5],79.904,"#a5432c",2],I:[[1,3,5,7],126.9,"#8a35ad",2],S:[[2,4,6],32.06,"#e9c21d",3],P:[[3,5],30.974,"#f28b30",3],B:[[3],10.81,"#f3a6a0",1],Si:[[4],28.085,"#c7a27c",2],Xe:[[0,2,4,6,8],131.29,"#35a7b8",2],He:[[0],4.003,"#7fd8e6",0],Ne:[[0],20.18,"#8ac9f0",0],Ar:[[0],39.95,"#69b7d6",0],Li:[[1],6.94,"#b27be8",1],Na:[[1],22.99,"#9d68dc",1],K:[[1],39.098,"#8655c8",1],Mg:[[2],24.305,"#5fae3c",2],Ca:[[2],40.078,"#4f9a48",2],Al:[[3],26.982,"#a9b4bd",1],Fe:[[2,3],55.845,"#cf6f36",1],Cu:[[1,2],63.546,"#c9844e",1],Zn:[[2],65.38,"#7c86b5",1],Ag:[[1],107.87,"#b8c2cc",1],Ge:[[4],72.63,"#7f9a9a",2],As:[[3,5],74.922,"#a36fc0",2],Se:[[2,4,6],78.971,"#d98a1c",2],Kr:[[0,2],83.798,"#4f97c9",1]};
+const METAL="Li Na K Mg Ca Al Fe Cu Zn Ag".split(" ");
+const NAMES={H2:"hydrogen",O2:"oxygen",N2:"nitrogen",H2O:"water",CO2:"carbon dioxide",CO:"carbon monoxide",CH4:"methane",H3N:"ammonia",C2H6O:"ethanol or dimethyl ether",C6H6:"a benzene isomer",H2O2:"hydrogen peroxide",ClNa:"sodium chloride",H2O4S:"sulfuric acid",C2H4O2:"acetic acid or an isomer",O3:"ozone",ClH:"hydrogen chloride",C2H4:"ethylene",C2H2:"acetylene",C3H8:"propane",CaCl2:"calcium chloride",H3O4P:"phosphoric acid",HNO3:"nitric acid",CH2O:"formaldehyde",CH4O:"methanol",HNaO:"sodium hydroxide",MgO:"magnesium oxide"};
+const L=76,$=id=>document.getElementById(id),cv=$("c"),g=cv.getContext("2d");
+let atoms=[],bonds=[],next=1,el="C",erase=false,freehand=false,linking=false,first=null,sel=null,hist=[],view={x:0,y:0,z:1},W,H,drag=null,snapGuides=[];
+const state=()=>JSON.stringify({atoms,bonds,next}),load=s=>({atoms,bonds,next}=JSON.parse(s));
+const push=()=>{hist.push(state());if(hist.length>100)hist.shift()};
+const save=()=>{try{localStorage.setItem("mol2",state());localStorage.setItem("mol2_freehand",freehand?"1":"0")}catch(e){}};
+const say=t=>$("msg").textContent=t||"";
+const by=id=>atoms.find(a=>a.id==id);
+const links=id=>bonds.filter(b=>b.a==id||b.b==id);
+const other=(b,id)=>b.a==id?b.b:b.a;
+const used=a=>links(a.id).reduce((s,b)=>s+b.n,0);
+function valences(a,q=a.q){let d=0;if(["N","P","As","O","S","Se","F","Cl","Br","I"].includes(a.e))d=q;else if(["C","Si","Ge"].includes(a.e))d=-Math.abs(q);else if(a.e=="B")d=-q;else if(q)return[0];return E[a.e][0].map(v=>v+d).filter(v=>v>=0)}
+function why(a,b,n,add){
+ if(METAL.includes(a.e)&&METAL.includes(b.e))return"Two metals don’t form a molecule.";
+ if(n>Math.min(E[a.e][3],E[b.e][3]))return`${a.e} and ${b.e} can’t share a bond of order ${n}.`;
+ for(const[x,y]of[[a,b],[b,a]]){const total=used(x)+add;if(total>Math.max(...valences(x)))return`${x.e} has no room for more bonds.`;
+  if(["S","Se","P","As","Cl","Br","I","Xe","Kr"].includes(x.e)&&total>(["Xe","Kr"].includes(x.e)?0:E[x.e][0][0])&&!(["Xe","Kr"].includes(x.e)?["O","F"]:["O","F","Cl"]).includes(y.e))return`${x.e} only takes extra bonds with strongly electronegative atoms such as O or F.`}}
+const base=()=>bonds.forEach(b=>b.n=b.m||1);
+// Unlocked bonds become double or triple wherever both atoms still have bonds to spare.
+function auto(){base();const deg=new Map(atoms.map(a=>[a.id,used(a)]));
+ for(const hyper of[false,true])for(;;){
+  const spare=a=>{const v=valences(a),t=hyper?Math.max(...v):v.find(x=>x>=deg.get(a.id));return t>used(a)};
+  const open=bonds.filter(b=>{const x=by(b.a),y=by(b.b);if(b.m||why(x,y,b.n+1,1))return false;return hyper?(spare(x)&&spare(y)&&[x,y].some(a=>used(a)<valences(a)[0])):spare(x)&&spare(y)});
+  if(!open.length)break;
+  const choices=i=>open.filter(b=>b.a==i||b.b==i).length,score=b=>Math.min(choices(b.a),choices(b.b));
+  open.sort((a,b)=>score(a)-score(b))[0].n++}
+ for(const b of bonds){const x=by(b.a),y=by(b.b);if(!b.m&&[x.e,y.e].sort().join("")=="CO"&&group(x.id).size==2&&!x.q&&!y.q)b.n=3}}
+function group(id){const s=new Set([id]);for(const i of s)for(const b of links(i))s.add(other(b,i));return s}
+function ring(ids){let best=null;for(const b of bonds)if(ids.has(b.a)){const prev=new Map([[b.a,null]]),q=[b.a];for(const i of q)for(const k of links(i)){const j=other(k,i);if(k!=b&&!prev.has(j)){prev.set(j,i);q.push(j)}}
+ if(prev.has(b.b)){const path=[];for(let i=b.b;i!=null;i=prev.get(i))path.push(i);if(!best||path.length<best.length)best=path}}return best}
+function findRings(ids){
+ const bs=bonds.filter(b=>ids.has(b.a)),seen=new Set(),all=[];
+ for(const b of bs){const prev=new Map([[b.a,null]]),q=[b.a];
+  for(let h=0;h<q.length;h++)for(const k of links(q[h])){if(k==b)continue;const j=other(k,q[h]);if(!prev.has(j)){prev.set(j,q[h]);q.push(j)}}
+  if(!prev.has(b.b))continue;
+  const path=[];for(let i=b.b;i!=null;i=prev.get(i))path.push(i);
+  const key=[...path].sort((x,y)=>x-y).join();if(!seen.has(key)){seen.add(key);all.push(path)}}
+ all.sort((x,y)=>x.length-y.length);
+ const need=bs.length-ids.size+1,kb=(x,y)=>x<y?x+"_"+y:y+"_"+x,cov=new Set(),out=[];
+ for(const c of all){if(out.length>=need)break;const ks=c.map((v,i)=>kb(v,c[(i+1)%c.length]));if(ks.some(k=>!cov.has(k))){ks.forEach(k=>cov.add(k));out.push(c)}}
+ return out}
+function layout(id){
+ auto();
+ const ids=group(id),list=atoms.filter(a=>ids.has(a.id)),mid=()=>["x","y"].map(k=>list.reduce((t,a)=>t+a[k],0)/list.length),old=mid();
+ const nbr=i=>links(i).map(b=>other(b,i)),RS=findRings(ids),pos=new Map(),placed=new Set(),queue=[];
+ const rad=n=>L/(2*Math.sin(Math.PI/n)),apo=n=>L/(2*Math.tan(Math.PI/n)),PI=Math.PI;
+ const set=(i,x,y)=>{if(!pos.has(i)){pos.set(i,{x,y});queue.push(i)}};
+ const crowd=(x,y,skip)=>{let s=0;for(const[k,p]of pos){if(k==skip)continue;const d=Math.hypot(p.x-x,p.y-y)/L;s+=d<.8?40:1/(d*d)}return s};
+ const poly=(R,k0,cx,cy,a0,sg)=>{const n=R.length;for(let k=0;k<n;k++){const t=a0+sg*2*PI*k/n;set(R[(k0+k)%n],cx+rad(n)*Math.cos(t),cy+rad(n)*Math.sin(t))}placed.add(R)};
+ const edge=(R,k)=>{const n=R.length,a=pos.get(R[k]),b=pos.get(R[(k+1)%n]),mx=(a.x+b.x)/2,my=(a.y+b.y)/2,dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1,nx=-dy/d*apo(n),ny=dx/d*apo(n);
+  const c=crowd(mx+nx,my+ny)<=crowd(mx-nx,my-ny)?[mx+nx,my-ny]:[mx-nx,my-ny];
+  const ta=Math.atan2(a.y-c[1],a.x-c[0]),tb=Math.atan2(b.y-c[1],b.x-c[0]);let df=tb-ta;while(df>PI)df-=2*PI;while(df<-PI)df+=2*PI;
+  poly(R,k,c[0],c[1],ta,df>0?1:-1)};
+ const fuse=()=>{let ch=true;while(ch){ch=false;for(const R of RS){if(placed.has(R))continue;const n=R.length,pl=R.map(i=>pos.has(i));
+  if(pl.every(x=>x)){placed.add(R);continue}const k=R.findIndex((_,i)=>pl[i]&&pl[(i+1)%n]);if(k>=0){edge(R,k);ch=true}}}};
+ const size=(j,i)=>{const seen=new Set([i,j]),q=[j];for(let h=0;h<q.length;h++)for(const k of nbr(q[h]))if(!seen.has(k)&&!pos.has(k)&&by(k).e!="H"){seen.add(k);q.push(k)}return q.length};
+ const dif=(a,b)=>{let d=Math.abs(a-b)%(2*PI);return d>PI?2*PI-d:d};
+ const pick=(i,s)=>{const p=pos.get(i),ns=nbr(i),pa=ns.filter(k=>pos.has(k)).map(k=>Math.atan2(pos.get(k).y-p.y,pos.get(k).x-p.x)),lk=links(i);
+  const linear=ns.length==2&&(lk.some(b=>b.n==3)||lk.filter(b=>b.n==2).length==2);
+  const skel=2*PI/3,right=PI/2;
+  let c=[];
+  if(linear&&pa.length==1)c=[pa[0]+PI];
+  else if(pa.length==1){
+   // Skeletal zigzag: 120° away from existing bond (preferring right/horizontal-friendly branches).
+   c=[pa[0]+skel,pa[0]-skel,pa[0]+PI/3,pa[0]-PI/3,pa[0]+PI];
+   for(let k=0;k<6;k++)c.push(k*PI/3);
+  }else{
+   for(let k=0;k<6;k++)c.push(k*PI/3);
+   for(let k=0;k<12;k++)c.push(k*PI/6);
+   if(pa.length>1){const t=[...pa].sort((x,y)=>x-y);t.forEach((v,k)=>{let u=t[(k+1)%t.length];if(u<=v)u+=2*PI;for(const f of[.5,1/3,2/3])c.push(v+(u-v)*f)})}
+  }
+  let best=c[0],bs=1e9;
+  for(const a of c){
+   const md=Math.min(PI,...pa.map(t=>dif(a,t)));
+   const rightPenalty=(!linear&&pa.some(t=>dif(dif(a,t),right)<.14))?26:0;
+   const skelBonus=pa.length==1?pa.reduce((acc,t)=>{const d=dif(a,t);return acc+Math.min(Math.abs(d-skel),Math.abs(d-PI/3))*8},0):0;
+   let sc=(md<.55?2200:0)+rightPenalty+skelBonus+12*crowd(p.x+L*Math.cos(a),p.y+L*Math.sin(a),i);
+   if(s>1){const r=L*(1+Math.min(s,4)*.8);sc+=6*crowd(p.x+r*Math.cos(a),p.y+r*Math.sin(a),i)}
+   if(sc<bs-1e-9){bs=sc;best=a}}
+  return best};
+ const expand=(i,hs)=>{const p=pos.get(i),un=nbr(i).filter(j=>!pos.has(j)&&(by(j).e=="H")==hs).map(j=>({j,s:size(j,i),h:by(j).e=="H"?1:0})).sort((x,y)=>x.h-y.h||y.s-x.s);
+  const pl=nbr(i).filter(k=>pos.has(k)),tri=hs&&un.length==3&&pl.length<2,a0=pl.length?Math.atan2(pos.get(pl[0]).y-p.y,pos.get(pl[0]).x-p.x)+PI:0;
+  for(const[idx,{j,s}]of un.entries()){if(pos.has(j))continue;const a=tri?(pl.length?a0+[0,PI/3,-PI/3][idx]:[-PI/2,PI/6,5*PI/6][idx]):pick(i,s),x=p.x+L*Math.cos(a),y=p.y+L*Math.sin(a);set(j,x,y);
+   const R=RS.filter(R=>R.includes(j)&&!placed.has(R)&&R.every(v=>v==j||v==i||!pos.has(v))).sort((u,v)=>u.length-v.length)[0];
+   if(R){const n=R.length,k=R.indexOf(j);
+    if(R.includes(i)){const ki=R.indexOf(i),e=(ki+1)%n==k?ki:((k+1)%n==ki?k:-1);if(e>=0)edge(R,e)}
+    else poly(R,k,x+rad(n)*Math.cos(a),y+rad(n)*Math.sin(a),a+PI,1);
+    fuse()}}};
+ if(RS.length){const R=RS.reduce((m,r)=>r.length>m.length?r:m);poly(R,0,0,0,-PI/2,1);fuse()}
+ else{let start=list[0].id,bestE=1e9;for(const a of list){if(a.e=="H"&&list.length>2)continue;const d=new Map([[a.id,0]]),q=[a.id];
+   for(let h=0;h<q.length;h++)for(const k of nbr(q[h]))if(!d.has(k)){d.set(k,d.get(q[h])+1);q.push(k)}
+   const e=Math.max(...d.values())*10-links(a.id).length;if(e<bestE){bestE=e;start=a.id}}
+  set(start,0,0)}
+ for(let h=0;h<queue.length;h++)expand(queue[h],false);
+ for(const i of[...pos.keys()])expand(i,true);
+ list.forEach(a=>{const q=pos.get(a.id);if(q){a.x=q.x;a.y=q.y}});
+ const now=mid();list.forEach(a=>{a.x+=old[0]-now[0];a.y+=old[1]-now[1]})}
+const maybeLayout=id=>{if(!freehand)layout(id)};
+// Gentle detent at 90° and 120° (and symmetric multiples) without locking bond length or sticking.
+const SNAP_DEGS=[0,90,120,180,240,270],SNAP_TOL=4.2*Math.PI/180,SNAP_PULL=.45;
+function snapFreehandAtom(a,bypass){
+ snapGuides=[];
+ if(bypass)return;
+ const nbrs=links(a.id).map(b=>by(other(b,a.id))).filter(Boolean);
+ if(!nbrs.length)return;
+ let best=null,bestErr=SNAP_TOL;
+ for(const n of nbrs){
+  const dx=a.x-n.x,dy=a.y-n.y,dist=Math.hypot(dx,dy);
+  if(dist<24)continue;
+  const ang=Math.atan2(dy,dx);
+  const refs=[0,...links(n.id).map(b=>by(other(b,n.id))).filter(o=>o&&o.id!=a.id).map(o=>Math.atan2(o.y-n.y,o.x-n.x))];
+  for(const ref of refs){
+   for(const deg of SNAP_DEGS){
+    const target=ref+deg*Math.PI/180;
+    let diff=target-ang;while(diff>Math.PI)diff-=2*Math.PI;while(diff<-Math.PI)diff+=2*Math.PI;
+    const err=Math.abs(diff);
+    if(err<bestErr){bestErr=err;best={n,ang,diff,dist,deg}}
+   }
+  }
+ }
+ if(best){
+  const softAng=best.ang+best.diff*SNAP_PULL;
+  a.x=best.n.x+best.dist*Math.cos(softAng);
+  a.y=best.n.y+best.dist*Math.sin(softAng);
+  snapGuides.push({x1:best.n.x,y1:best.n.y,x2:a.x,y2:a.y,deg:best.deg});
+ }
+}
+function formula(m){const n={};m.forEach(a=>n[a.e]=(n[a.e]||0)+1);let k=Object.keys(n).sort();if(n.C)k=["C",...(n.H?["H"]:[]),...k.filter(x=>x!="C"&&x!="H")];
+ let plain=k.map(e=>e+(n[e]>1?n[e]:"")).join("");if(plain=="HNO3")plain="HNO3";return{plain,html:k.map(e=>e+(n[e]>1?`<sub>${n[e]}</sub>`:"")).join("")}}
+const radius=a=>a.e=="H"?17:25;
+const scr=a=>({x:W/2+view.x+a.x*view.z,y:H/2+view.y+a.y*view.z});
+const world=p=>({x:(p.x-W/2-view.x)/view.z,y:(p.y-H/2-view.y)/view.z});
+function line(a,b,w,c){g.lineWidth=w;g.strokeStyle=c;g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.stroke()}
+function draw(){
+ auto();
+ g.clearRect(0,0,W,H);g.save();g.translate(W/2+view.x,H/2+view.y);g.scale(view.z,view.z);g.lineCap="round";
+ if(freehand&&snapGuides.length){
+  g.save();g.setLineDash([5,7]);g.font="600 12px system-ui";g.textAlign="center";g.textBaseline="middle";
+  for(const s of snapGuides){line({x:s.x1,y:s.y1},{x:s.x2,y:s.y2},1.5,"rgba(255,209,102,.4)");
+   const mx=(s.x1+s.x2)/2,my=(s.y1+s.y2)/2;g.fillStyle="rgba(255,209,102,.75)";g.fillText((s.deg%180?s.deg:90)+"°",mx,my-12)}
+  g.restore()}
+ for(const b of bonds){const p=by(b.a),q=by(b.b),d=Math.hypot(q.x-p.x,q.y-p.y)||1,nx=-(q.y-p.y)/d,ny=(q.x-p.x)/d,ionic=METAL.includes(p.e)||METAL.includes(q.e);
+  g.setLineDash(ionic?[4,8]:[]);for(let i=0;i<b.n;i++){const o=(i-(b.n-1)/2)*12,s={x:p.x+nx*o,y:p.y+ny*o},t={x:q.x+nx*o,y:q.y+ny*o};line(s,t,b.n>1?5:7,"#dce8f2")}}
+ g.setLineDash([]);
+ for(const a of atoms){const r=radius(a),s=g.createRadialGradient(a.x-r*.4,a.y-r*.4,2,a.x,a.y,r);s.addColorStop(0,"#fff");s.addColorStop(.35,E[a.e][2]);s.addColorStop(1,E[a.e][2]);
+  g.beginPath();g.arc(a.x,a.y,r,0,7);g.fillStyle=s;g.fill();if(sel==a.id){g.lineWidth=3;g.strokeStyle="#ffd166";g.stroke()}
+  g.fillStyle=["H","F","S","He","Ne","B","Ag","Al","Si"].includes(a.e)?"#14202b":"#fff";g.font="700 17px system-ui";g.textAlign="center";g.textBaseline="middle";g.fillText(a.e,a.x,a.y+1);
+  if(a.q){g.fillStyle="#ffd166";g.fillText(a.q>0?"+":"−",a.x+r,a.y-r)}}
+ g.restore();
+ const seen=new Set(),out=[];
+ for(const a of atoms)if(!seen.has(a.id)){const s=group(a.id),m=atoms.filter(x=>s.has(x.id));s.forEach(i=>seen.add(i));
+  const f=formula(m),open=m.filter(x=>!valences(x).includes(used(x))),co=f.plain=="CO"&&used(m[0])==3,q=m.reduce((t,x)=>t+x.q,0);
+  out.push(`<div><b>${f.html}</b>${q?` (charge ${q>0?"+":""}${q})`:""} ${m.reduce((t,x)=>t+E[x.e][1],0).toFixed(2)} g/mol ${!open.length||co?"✓ "+(q?"":NAMES[f.plain]||"bonding rules satisfied"):"— unfinished: "+open[0].e+" needs more bonds"}</div>`)}
+ $("info").innerHTML=out.slice(-6).join("")||"Pick an element and tap the board. Drag one atom onto another to bond them; double and triple bonds appear automatically. Tap a bond to lock it as single, double or triple."}
+const hit=p=>[...atoms].reverse().find(a=>{const s=scr(a);return Math.hypot(s.x-p.x,s.y-p.y)<radius(a)*view.z});
+const hitBond=p=>bonds.find(b=>{const s=scr(by(b.a)),t=scr(by(b.b)),dx=t.x-s.x,dy=t.y-s.y,u=Math.max(0,Math.min(1,((p.x-s.x)*dx+(p.y-s.y)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(p.x-s.x-u*dx,p.y-s.y-u*dy)<14});
+const xy=e=>{const r=cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
+cv.onpointerdown=e=>{if(!e.isPrimary)return;cv.setPointerCapture(e.pointerId);const p=xy(e),a=hit(p);drag={a,p,s:p,moved:false,before:state()};if(a)sel=a.id;say();draw()};
+cv.onpointermove=e=>{if(!drag||!e.isPrimary)return;const p=xy(e),dx=p.x-drag.p.x,dy=p.y-drag.p.y;drag.p=p;if(Math.hypot(p.x-drag.s.x,p.y-drag.s.y)>6)drag.moved=true;
+ if(drag.a){if(freehand){drag.a.x+=dx/view.z;drag.a.y+=dy/view.z;snapFreehandAtom(drag.a,e.shiftKey)}
+  else{const ids=group(drag.a.id);atoms.forEach(a=>{if(ids.has(a.id)){a.x+=dx/view.z;a.y+=dy/view.z}})}}else{view.x+=dx;view.y+=dy}draw()};
+cv.onpointercancel=()=>{drag=null;snapGuides=[]};
+cv.onpointerup=e=>{if(!drag||!e.isPrimary)return;const{a,moved,before,p}=drag;drag=null;snapGuides=[];if(a&&moved||!a&&!moved&&!erase&&!hitBond(p))base();
+ if(a&&linking&&!moved&&!erase){const f=by(first);if(!f||f==a){first=a.id;say("Now tap the atom to join it to.")}else{first=null;base();const err=links(a.id).some(b=>other(b,a.id)==f.id)?"Those atoms are already bonded.":why(f,a,1,1);if(err)say(err);else{push();bonds.push({a:f.id,b:a.id,n:1});maybeLayout(a.id);say("Joined.")}}}
+ else if(a&&erase){push();const nb=links(a.id).map(b=>other(b,a.id));atoms=atoms.filter(x=>x!=a);bonds=bonds.filter(b=>b.a!=a.id&&b.b!=a.id);if(!freehand)nb.forEach(layout)}
+ else if(a&&moved){hist.push(before);const ids=group(a.id),t=atoms.find(o=>!ids.has(o.id)&&Math.hypot(o.x-a.x,o.y-a.y)<radius(o)+radius(a));
+  const mine=atoms.find(o=>ids.has(o.id)&&t&&Math.hypot(o.x-t.x,o.y-t.y)<radius(o)+radius(t));
+  if(t){const m=mine||a,err=why(m,t,1,1);if(err)say(err);else{bonds.push({a:m.id,b:t.id,n:1});maybeLayout(t.id)}}}
+ else if(!a&&!moved){const b=hitBond(p);
+  if(b){push();if(erase){bonds.splice(bonds.indexOf(b),1);const w=world(p);if(!freehand){layout(b.a);if(!group(b.a).has(b.b)){const move=group(b.b);atoms.forEach(x=>{if(move.has(x.id))x.y+=L})}}}
+   else{const x=by(b.a),y=by(b.b),old=b.m||0;let m=(old+1)%4;if(m){base();const err=why(x,y,m,m-b.n);if(err)m=0}b.m=m;say(m?"Bond locked as "+["single","double","triple"][m-1]+".":"Bond set to automatic.")}}
+  else if(!erase){push();atoms.push({id:next++,e:el,...world(p),q:0});sel=next-1}}
+ save();draw()};
+function zoom(f){view.z=Math.max(.15,Math.min(4,view.z*f));draw()}
+cv.onwheel=e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.001))};
+function button(t,fn,parent=$("tools")){const b=document.createElement("button");b.textContent=t;b.onclick=()=>{say();fn(b);save();draw()};parent.append(b);return b}
+for(const e in E){const b=button(e,()=>{el=e;erase=false;[...$("els").children].forEach(x=>x.classList.toggle("on",x==b));er.classList.remove("on")},$("els"));b.style.borderBottom=`4px solid ${E[e][2]}`;if(e==el)b.classList.add("on")}
+const er=button("Erase",b=>{erase=!erase;b.classList.toggle("on",erase)});
+const fh=button("Freehand",b=>{freehand=!freehand;b.classList.toggle("on",freehand);say(freehand?"Freehand on: light detents at 90° & 120° (Shift to bypass).":"Freehand off: auto-layout enabled.")});
+function fillH(id){const ids=group(id);
+ atoms.filter(x=>ids.has(x.id)&&!METAL.includes(x.e)&&x.e!="H"&&!["He","Ne","Ar","Kr","Xe"].includes(x.e)).forEach(x=>{const goal=valences(x).find(v=>v>=used(x));for(let i=used(x);i<goal;i++){const ang=i*2*Math.PI/Math.max(1,goal);const h={id:next++,e:"H",x:x.x+(freehand?L*Math.cos(ang):0),y:x.y+(freehand?L*Math.sin(ang):0),q:0};atoms.push(h);if(why(x,h,1,1)){atoms.pop();break}bonds.push({a:x.id,b:h.id,n:1})}});maybeLayout(id)}
+button("Join two atoms",b=>{linking=!linking;first=null;erase=false;er.classList.remove("on");b.classList.toggle("on",linking);if(linking)say("Tap the first atom.")});
+button("Hexagon ring",()=>{push();const off=atoms.length?Math.max(...atoms.map(a=>a.x))+200:0,ids=[0,1,2,3,4,5].map(()=>{atoms.push({id:next,e:"C",x:off,y:0,q:0});return next++});ids.forEach((a,i)=>bonds.push({a,b:ids[(i+1)%6],n:1}));layout(ids[0]);sel=ids[0];view.x=-off*view.z;view.y=0});
+button("Fill hydrogens",()=>{if(!by(sel))return say("Tap an atom in the molecule first.");push();fillH(sel)});
+for(const[t,n]of[["Charge +",1],["Charge −",-1]])button(t,()=>{const a=by(sel);if(!a)return say("Tap an atom first.");base();const q=a.q+n;if(Math.abs(q)>1||used(a)>Math.max(-1,...valences(a,q)))return say("That charge doesn’t fit this atom’s bonds.");push();a.q=q});
+button("Undo",()=>{if(hist.length)load(hist.pop())});
+button("Zoom +",()=>zoom(1.25));button("Zoom −",()=>zoom(.8));
+button("Clear",()=>{push();atoms=[];bonds=[];sel=null;view={x:0,y:0,z:1}});
+try{const s=localStorage.getItem("mol2");if(s)load(s);if(localStorage.getItem("mol2_freehand")==="1"){freehand=true;fh.classList.add("on")}}catch(e){}
+// name | atoms | bonds as from-to-order | add hydrogens
+`Water|O||1;Oxygen gas|O O|0-1-2;Nitrogen gas|N N|0-1-3;Carbon dioxide|C O O|0-1-2 0-2-2;Methane|C||1;Ammonia|N||1;Table salt|Na Cl|0-1-1;Propane|C C C|0-1-1 1-2-1|1;Ethanol|C C O|0-1-1 1-2-1|1;Acetylene|C C|0-1-3|1;Acetic acid|C C O O|0-1-1 1-2-2 1-3-1|1;Urea|C O N N|0-1-2 0-2-1 0-3-1|1;Glycine|N C C O O|0-1-1 1-2-1 2-3-2 2-4-1|1;Sulfuric acid|S O O O O|0-1-2 0-2-2 0-3-1 0-4-1|1;Benzene|C C C C C C|0-1-2 1-2-1 2-3-2 3-4-1 4-5-2 5-0-1|1;Glucose|O C C C C C O O O O C O|0-1-1 1-2-1 2-3-1 3-4-1 4-5-1 5-0-1 1-6-1 2-7-1 3-8-1 4-9-1 5-10-1 10-11-1|1;Aspirin|C C C C C C C O O O C O C|0-1-2 1-2-1 2-3-2 3-4-1 4-5-2 5-0-1 0-6-1 6-7-2 6-8-1 1-9-1 9-10-1 10-11-2 10-12-1|1`.split(";").forEach(row=>{const[name,els,bs,h]=row.split("|");
+ button(name,()=>{push();const off=atoms.length?Math.max(...atoms.map(a=>a.x))+220:0,ids=els.split(" ").map(e=>{atoms.push({id:next,e,x:off,y:0,q:0});return next++});
+  (bs?bs.split(" "):[]).forEach(t=>{const[a,b,n]=t.split("-").map(Number);bonds.push({a:ids[a],b:ids[b],n,m:n})});base();if(h||els.length==1)fillH(ids[0]);else layout(ids[0]);
+  sel=ids[0];const m=atoms.filter(a=>group(ids[0]).has(a.id)),xs=m.map(a=>a.x),ys=m.map(a=>a.y),w=Math.max(...xs)-Math.min(...xs)+90,ht=Math.max(...ys)-Math.min(...ys)+160;
+  view.z=Math.min(1,W/w,H/ht);view.x=-(Math.max(...xs)+Math.min(...xs))/2*view.z;view.y=-(Math.max(...ys)+Math.min(...ys))/2*view.z;location.hash="build"},$("cards"))});
+function route(){const v=["library","guide"].includes(location.hash.slice(1))?location.hash.slice(1):"build";for(const n of["library","guide"])$(n).hidden=n!=v;document.querySelectorAll("header a").forEach(a=>a.hash=="#"+v?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current"))}
+addEventListener("hashchange",route);route();
+new ResizeObserver(()=>{W=cv.clientWidth;H=cv.clientHeight;const d=devicePixelRatio||1;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0);draw()}).observe(cv);
+</script></body></html>
